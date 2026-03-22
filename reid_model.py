@@ -8,6 +8,10 @@
 - PyTorch设备解析和模型检查点加载
 - ReID模型特征提取
 - 距离矩阵计算
+- 批量特征提取优化
+- 自动混合精度(AMP)支持(MPS/CPU/CUDA)
+- L2特征归一化
+- 可选投影层参数化
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ import supervision as sv
 import timm
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from safetensors import safe_open
 from safetensors.torch import save_file
 from scipy.spatial.distance import cdist
@@ -148,6 +153,7 @@ def _initialize_reid_model_from_timm(
     model_name_or_checkpoint_path: str,
     device: Optional[str] = "auto",
     get_pooled_features: bool = True,
+    projection_dimension: Optional[int] = None,
     **kwargs,
 ):
     """从timm初始化ReID模型的内部函数"""
@@ -196,7 +202,7 @@ def _initialize_reid_model_from_timm(
         "get_pooled_features": get_pooled_features,
         "kwargs": kwargs,
     }
-    return cls(model, device, transforms, model_metadata)
+    return cls(model, device, transforms, model_metadata, projection_dimension)
 
 
 def _initialize_reid_model_from_checkpoint(cls, checkpoint_path: str):
@@ -224,6 +230,7 @@ class ReIDModel:
         device (Optional[str]): 运行模型的设备。
         transforms (Optional[Union[Callable, list[Callable]]]): 应用于输入图像的变换。
         model_metadata (dict[str, Any]): 关于模型架构的元数据。
+        projection_dimension (Optional[int]): 可选的投影层输出维度，用于降维。
     """
 
     def __init__(
@@ -232,6 +239,7 @@ class ReIDModel:
         device: Optional[str] = "auto",
         transforms: Optional[Union[Callable, list[Callable]]] = None,
         model_metadata: dict[str, Any] = None,
+        projection_dimension: Optional[int] = None,
     ):
         if model_metadata is None:
             model_metadata = {}
@@ -250,6 +258,13 @@ class ReIDModel:
                 else [ToPILImage(), transforms]
             )
         self.model_metadata = model_metadata
+        
+        # 添加投影层（如果指定）
+        if projection_dimension is not None:
+            self._add_projection_layer(projection_dimension)
+        
+        # 记录设备信息
+        self._log_device_info()
 
     @classmethod
     def from_timm(
@@ -257,6 +272,7 @@ class ReIDModel:
         model_name_or_checkpoint_path: str,
         device: Optional[str] = "auto",
         get_pooled_features: bool = True,
+        projection_dimension: Optional[int] = None,
         **kwargs,
     ) -> 'ReIDModel':
         """
@@ -268,6 +284,7 @@ class ReIDModel:
                 将使用timm.list_models中最接近的匹配。
             device (str): 运行模型的设备。
             get_pooled_features (bool): 是否从模型获取池化特征。
+            projection_dimension (Optional[int]): 可选的投影层输出维度，用于特征降维。
             **kwargs: 传递给timm.create_model的附加关键字参数。
 
         Returns:
@@ -283,6 +300,7 @@ class ReIDModel:
                 model_name_or_checkpoint_path,
                 device,
                 get_pooled_features,
+                projection_dimension,
                 **kwargs,
             )
 
@@ -303,39 +321,76 @@ class ReIDModel:
             projection_layer
         ).to(self.device)
 
+    def _log_device_info(self):
+        """记录设备和AMP配置信息"""
+        device_type = self.device.type
+        if device_type == "mps":
+            logger.info("Using MPS autocast fp16")
+        elif device_type == "cuda":
+            logger.info("Using CUDA autocast fp16")
+        else:
+            logger.info("Falling back to CPU float32")
+
     def extract_features(
         self, detections: sv.Detections, frame: Union[np.ndarray, PIL.Image.Image]
     ) -> np.ndarray:
         """
         从帧中的检测裁剪提取特征。
+        实现了批量处理、自动混合精度(AMP)和L2归一化优化。
 
         Args:
             detections (sv.Detections): 要提取特征的检测结果。
             frame (np.ndarray or PIL.Image.Image): 输入帧。
 
         Returns:
-            np.ndarray: 每个检测的提取特征。
+            np.ndarray: 每个检测的提取特征，形状为 (N, D)，已进行L2归一化。
         """
+        # 处理空检测情况
         if len(detections) == 0:
-            return np.array([])
+            # 获取特征维度
+            with torch.no_grad():
+                dummy_input = torch.randn(1, 3, 224, 224).to(self.device)
+                dummy_output = self.backbone_model(dummy_input)
+                feat_dim = dummy_output.shape[-1]
+            return np.zeros((0, feat_dim), dtype=np.float32)
 
+        # 转换PIL图像为numpy数组
         if isinstance(frame, PIL.Image.Image):
             frame = np.array(frame)
 
-        features = []
+        # 收集所有裁剪图像并组成批次
+        crop_tensors = []
+        for box in detections.xyxy:
+            crop = sv.crop_image(image=frame, xyxy=[*box.astype(int)])
+            tensor = self.inference_transforms(crop)
+            crop_tensors.append(tensor)
+        
+        # 堆叠为批次张量并移至设备
+        batch_tensor = torch.stack(crop_tensors, dim=0).to(self.device)
+
+        # 确定autocast配置
+        device_type = self.device.type
+        use_autocast = device_type in ["mps", "cuda"]
+        autocast_dtype = torch.float16  # MPS不支持bfloat16
+
+        # 批量前向推理
         with torch.inference_mode():
-            for box in detections.xyxy:
-                crop = sv.crop_image(image=frame, xyxy=[*box.astype(int)])
-                tensor = self.inference_transforms(crop).unsqueeze(0).to(self.device)
-                feature = (
-                    torch.squeeze(self.backbone_model(tensor)).cpu().numpy().flatten()
-                )
-                features.append(feature)
+            if use_autocast:
+                with torch.autocast(device_type=device_type, dtype=autocast_dtype):
+                    features = self.backbone_model(batch_tensor)
+            else:
+                features = self.backbone_model(batch_tensor)
+            
+            # L2归一化
+            features = F.normalize(features, p=2, dim=1)
 
-        return np.array(features)
+        # 转换为numpy数组返回（确保使用float32提高数值稳定性）
+        return features.cpu().float().numpy()
 
- 
 
+# =============================================================================
+# 距离计算模块
+# =============================================================================
 
 def calculate_distance_matrix(
     features1: np.ndarray,
@@ -451,3 +506,134 @@ def _get_combined_distance_matrix(
     return combined_dist
 
 
+# =============================================================================
+# 自检功能
+# =============================================================================
+
+class _SimpleTestBackbone(nn.Module):
+    """用于自检的极简CNN backbone，不依赖任何预训练权重"""
+    def __init__(self, feature_dim: int = 256):
+        super().__init__()
+        self.features = nn.Sequential(
+            nn.Conv2d(3, 16, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.AdaptiveAvgPool2d(1),
+            nn.Flatten(),
+        )
+        self.fc = nn.Linear(32, feature_dim)
+    
+    def forward(self, x):
+        x = self.features(x)
+        x = self.fc(x)
+        return x
+
+
+def _create_test_transforms():
+    """创建测试用的transforms（与timm行为一致）"""
+    from torchvision import transforms
+    
+    # 模拟timm的默认transforms行为
+    return transforms.Compose([
+        transforms.Resize(size=224),
+        transforms.CenterCrop(size=224),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+    ])
+
+
+def run_self_test():
+    """
+    轻量自检功能，完全不依赖权重下载，使用随机张量模拟验证：
+    1. 批处理前向在CPU与（可用时）MPS上都能跑通
+    2. 归一化后向量L2范数≈1
+    3. 投影层后输出维度匹配projection_dimension
+    4. 遇到无检测时返回形状(0, D)的空数组而不报错
+    """
+    logger.info("=" * 60)
+    logger.info("开始ReID模型自检（无权重下载模式）...")
+    logger.info("=" * 60)
+    
+    # 测试不同设备
+    devices_to_test = ["cpu"]
+    if torch.backends.mps.is_available():
+        devices_to_test.append("mps")
+    if torch.cuda.is_available():
+        devices_to_test.append("cuda")
+    
+    # 固定特征维度用于测试
+    base_feature_dim = 256
+    test_transforms = _create_test_transforms()
+    
+    for device in devices_to_test:
+        logger.info(f"\n--- 测试设备: {device} ---")
+        
+        # 1. 测试无投影层模型（直接创建，不通过timm）
+        backbone = _SimpleTestBackbone(feature_dim=base_feature_dim)
+        model = ReIDModel(
+            backbone_model=backbone,
+            device=device,
+            transforms=test_transforms,
+        )
+        logger.info(f"✓ 无投影层模型创建成功，设备: {model.device}")
+        
+        # 验证特征维度
+        feat_dim = model.backbone_model(torch.randn(1, 3, 224, 224).to(model.device)).shape[-1]
+        assert feat_dim == base_feature_dim, f"特征维度不匹配: {feat_dim} != {base_feature_dim}"
+        
+        # 测试空检测
+        empty_detections = sv.Detections.empty()
+        dummy_frame = np.random.randint(0, 255, (480, 640, 3), dtype=np.uint8)
+        empty_result = model.extract_features(empty_detections, dummy_frame)
+        assert empty_result.shape == (0, base_feature_dim), f"空检测返回形状错误: {empty_result.shape}"
+        logger.info("✓ 空检测处理正确")
+        
+        # 创建模拟检测
+        num_detections = 4
+        xyxy = np.array([
+            [50, 50, 150, 250],
+            [200, 50, 300, 250],
+            [350, 50, 450, 250],
+            [500, 50, 600, 250],
+        ], dtype=np.float32)
+        detections = sv.Detections(xyxy=xyxy)
+        
+        # 测试批量特征提取
+        features = model.extract_features(detections, dummy_frame)
+        assert features.shape == (num_detections, base_feature_dim), f"特征形状错误: {features.shape}"
+        logger.info(f"✓ 批量特征提取正确，形状: {features.shape}")
+        
+        # 验证L2归一化（MPS float16有轻微精度误差，使用较宽松阈值）
+        norms = np.linalg.norm(features, axis=1)
+        np.testing.assert_allclose(norms, 1.0, atol=1e-3)
+        logger.info(f"✓ L2归一化验证通过，范数范围: [{norms.min():.6f}, {norms.max():.6f}]")
+        
+        # 2. 测试带投影层的模型
+        proj_dim = 128
+        backbone_proj = _SimpleTestBackbone(feature_dim=base_feature_dim)
+        model_proj = ReIDModel(
+            backbone_model=backbone_proj,
+            device=device,
+            transforms=test_transforms,
+            projection_dimension=proj_dim,
+        )
+        logger.info(f"✓ 带投影层(维度={proj_dim})的模型创建成功")
+        
+        # 验证投影维度
+        features_proj = model_proj.extract_features(detections, dummy_frame)
+        assert features_proj.shape == (num_detections, proj_dim), f"投影特征形状错误: {features_proj.shape}"
+        logger.info(f"✓ 投影层输出维度正确: {features_proj.shape}")
+        
+        # 验证投影后的特征也经过归一化
+        norms_proj = np.linalg.norm(features_proj, axis=1)
+        np.testing.assert_allclose(norms_proj, 1.0, atol=1e-3)
+        logger.info(f"✓ 投影特征L2归一化验证通过")
+    
+    logger.info("\n" + "=" * 60)
+    logger.info("所有自检项目通过! ✓")
+    logger.info("=" * 60)
+
+
+if __name__ == "__main__":
+    run_self_test()
