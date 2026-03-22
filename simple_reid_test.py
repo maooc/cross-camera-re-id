@@ -67,24 +67,15 @@ def simple_test(video_source=0, max_frames=500):
         return
     
     try:
-        # 首先尝试轻量级模型
+        # 使用 auto 设备选择（MPS 优先于 CPU）
         reid_model = ReIDModel.from_timm(
             model_name_or_checkpoint_path='resnetv2_50.a1h_in1k',
-            device='cuda:0'
+            device='auto'
         )
-        logger.info("✓ MobileNetV3 ReID模型加载成功")
+        logger.info("✓ ReID模型加载成功")
     except Exception as e:
-        logger.warning(f"MobileNetV3加载失败: {e}")
-        try:
-            # 备用模型
-            reid_model = ReIDModel.from_timm(
-                model_name_or_checkpoint_path='resnetv2_50.a1h_in1k',
-                device='auto'
-            )
-            logger.info("✓ ResNet18 ReID模型加载成功")
-        except Exception as e2:
-            logger.error(f"✗ ReID模型加载失败: {e2}")
-            return
+        logger.error(f"✗ ReID模型加载失败: {e}")
+        return
     
     # 2. 打开视频源
     cap = cv2.VideoCapture(video_source)

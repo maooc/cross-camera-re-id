@@ -456,7 +456,7 @@ def main():
     parser = argparse.ArgumentParser(description="ReID人员跟踪测试")
     parser.add_argument("--video_path", help="输入视频路径" , default='./219797.mov')
     parser.add_argument("--output", "-o", help="输出视频路径" ,default='./out.mov')
-    parser.add_argument("--device", default="cuda", help="推理设备 (auto/cpu/cuda)")
+    parser.add_argument("--device", default="auto", help="推理设备 (auto/cpu/cuda/mps)")
     parser.add_argument("--max-frames", type=int, help="最大处理帧数（测试用）")
     parser.add_argument("--no-display", action="store_true", help="不显示视频窗口")
     
