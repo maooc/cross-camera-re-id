@@ -25,6 +25,7 @@ import supervision as sv
 import timm
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from safetensors import safe_open
 from safetensors.torch import save_file
 from scipy.spatial.distance import cdist
@@ -148,10 +149,10 @@ def _initialize_reid_model_from_timm(
     model_name_or_checkpoint_path: str,
     device: Optional[str] = "auto",
     get_pooled_features: bool = True,
+    projection_dimension: Optional[int] = None,
     **kwargs,
 ):
     """从timm初始化ReID模型的内部函数"""
-    # 确保使用本地缓存目录
     os.environ['TORCH_HOME'] = MODELS_CACHE_DIR
     
     if model_name_or_checkpoint_path not in timm.list_models(
@@ -174,7 +175,6 @@ def _initialize_reid_model_from_timm(
     if not get_pooled_features:
         kwargs["global_pool"] = ""
     
-    # 设置缓存目录并创建模型
     original_torch_home = os.environ.get('TORCH_HOME')
     os.environ['TORCH_HOME'] = MODELS_CACHE_DIR
     
@@ -183,7 +183,6 @@ def _initialize_reid_model_from_timm(
             model_name_or_checkpoint_path, pretrained=True, num_classes=0, **kwargs
         )
     finally:
-        # 恢复原始设置
         if original_torch_home:
             os.environ['TORCH_HOME'] = original_torch_home
         else:
@@ -194,9 +193,10 @@ def _initialize_reid_model_from_timm(
     model_metadata = {
         "model_name_or_checkpoint_path": model_name_or_checkpoint_path,
         "get_pooled_features": get_pooled_features,
+        "projection_dimension": projection_dimension,
         "kwargs": kwargs,
     }
-    return cls(model, device, transforms, model_metadata)
+    return cls(model, device, transforms, model_metadata, projection_dimension)
 
 
 def _initialize_reid_model_from_checkpoint(cls, checkpoint_path: str):
@@ -224,6 +224,7 @@ class ReIDModel:
         device (Optional[str]): 运行模型的设备。
         transforms (Optional[Union[Callable, list[Callable]]]): 应用于输入图像的变换。
         model_metadata (dict[str, Any]): 关于模型架构的元数据。
+        projection_dimension (Optional[int]): 可选的投影层输出维度，若提供则在backbone后附加线性投影层。
     """
 
     def __init__(
@@ -232,6 +233,7 @@ class ReIDModel:
         device: Optional[str] = "auto",
         transforms: Optional[Union[Callable, list[Callable]]] = None,
         model_metadata: dict[str, Any] = None,
+        projection_dimension: Optional[int] = None,
     ):
         if model_metadata is None:
             model_metadata = {}
@@ -250,6 +252,12 @@ class ReIDModel:
                 else [ToPILImage(), transforms]
             )
         self.model_metadata = model_metadata
+        self.projection_dimension = projection_dimension
+        self._feature_dim = None
+        self._amp_logged = False
+        
+        if projection_dimension is not None:
+            self._add_projection_layer(projection_dimension)
 
     @classmethod
     def from_timm(
@@ -257,6 +265,7 @@ class ReIDModel:
         model_name_or_checkpoint_path: str,
         device: Optional[str] = "auto",
         get_pooled_features: bool = True,
+        projection_dimension: Optional[int] = None,
         **kwargs,
     ) -> 'ReIDModel':
         """
@@ -268,6 +277,7 @@ class ReIDModel:
                 将使用timm.list_models中最接近的匹配。
             device (str): 运行模型的设备。
             get_pooled_features (bool): 是否从模型获取池化特征。
+            projection_dimension (Optional[int]): 可选的投影层输出维度。
             **kwargs: 传递给timm.create_model的附加关键字参数。
 
         Returns:
@@ -283,6 +293,7 @@ class ReIDModel:
                 model_name_or_checkpoint_path,
                 device,
                 get_pooled_features,
+                projection_dimension,
                 **kwargs,
             )
 
@@ -303,36 +314,82 @@ class ReIDModel:
             projection_layer
         ).to(self.device)
 
+    def _get_autocast_context(self):
+        """
+        根据设备类型返回合适的autocast上下文管理器。
+        MPS/CUDA使用float16，CPU使用float32（无autocast）。
+        日志仅在首次调用时打印一次。
+        """
+        if self.device.type == "mps":
+            if not self._amp_logged:
+                logger.info("Using MPS autocast fp16")
+                self._amp_logged = True
+            return torch.autocast(device_type="mps", dtype=torch.float16)
+        elif self.device.type == "cuda":
+            if not self._amp_logged:
+                logger.info("Using CUDA autocast fp16")
+                self._amp_logged = True
+            return torch.autocast(device_type="cuda", dtype=torch.float16)
+        else:
+            if not self._amp_logged:
+                logger.info("Falling back to CPU float32")
+                self._amp_logged = True
+            return torch.autocast(device_type="cpu", dtype=torch.float32, enabled=False)
+
+    def _ensure_feature_dim(self):
+        """
+        确保特征维度已确定。通过一次 dummy forward 获取输出维度。
+        用于处理首次调用时遇到空检测的情况。
+        """
+        if self._feature_dim is not None:
+            return
+        
+        with torch.inference_mode():
+            dummy_input = torch.randn(1, 3, 224, 224, device=self.device)
+            autocast_ctx = self._get_autocast_context()
+            with autocast_ctx:
+                output = self.backbone_model(dummy_input)
+            self._feature_dim = output.shape[1]
+            logger.info(f"Feature dimension determined: {self._feature_dim}")
+
     def extract_features(
         self, detections: sv.Detections, frame: Union[np.ndarray, PIL.Image.Image]
     ) -> np.ndarray:
         """
-        从帧中的检测裁剪提取特征。
+        从帧中的检测裁剪提取特征（批处理版本）。
 
         Args:
             detections (sv.Detections): 要提取特征的检测结果。
             frame (np.ndarray or PIL.Image.Image): 输入帧。
 
         Returns:
-            np.ndarray: 每个检测的提取特征。
+            np.ndarray: 每个检测的提取特征，形状为(N, D)，已L2归一化，dtype为float32。
         """
         if len(detections) == 0:
-            return np.array([])
+            self._ensure_feature_dim()
+            return np.zeros((0, self._feature_dim), dtype=np.float32)
 
         if isinstance(frame, PIL.Image.Image):
             frame = np.array(frame)
 
-        features = []
-        with torch.inference_mode():
-            for box in detections.xyxy:
-                crop = sv.crop_image(image=frame, xyxy=[*box.astype(int)])
-                tensor = self.inference_transforms(crop).unsqueeze(0).to(self.device)
-                feature = (
-                    torch.squeeze(self.backbone_model(tensor)).cpu().numpy().flatten()
-                )
-                features.append(feature)
+        crop_tensors = []
+        for box in detections.xyxy:
+            crop = sv.crop_image(image=frame, xyxy=[*box.astype(int)])
+            tensor = self.inference_transforms(crop)
+            crop_tensors.append(tensor)
 
-        return np.array(features)
+        batch_tensor = torch.stack(crop_tensors).to(self.device)
+
+        with torch.inference_mode():
+            autocast_ctx = self._get_autocast_context()
+            with autocast_ctx:
+                features = self.backbone_model(batch_tensor)
+                features = F.normalize(features, p=2, dim=1)
+
+        if self._feature_dim is None:
+            self._feature_dim = features.shape[1]
+
+        return features.float().cpu().numpy()
 
  
 
@@ -449,5 +506,194 @@ def _get_combined_distance_matrix(
     combined_dist[mask] = 1.0
 
     return combined_dist
+
+
+# =============================================================================
+# 自检函数
+# =============================================================================
+
+def _run_self_test():
+    """
+    轻量自检函数，验证批处理、归一化、投影层和空检测处理。
+    不依赖权重下载，使用随机张量模拟。
+    """
+    import torch.nn as nn
+    
+    logger.info("=" * 50)
+    logger.info("开始 ReIDModel 自检...")
+    logger.info("=" * 50)
+    
+    class DummyBackbone(nn.Module):
+        def __init__(self, output_dim=512):
+            super().__init__()
+            self.pool = nn.AdaptiveAvgPool2d((1, 1))
+            self.fc = nn.Linear(3, output_dim)
+        def forward(self, x):
+            pooled = self.pool(x)
+            return self.fc(pooled.view(x.size(0), -1))
+    
+    all_passed = True
+    
+    logger.info("\n[测试1] CPU批处理前向 + L2归一化...")
+    try:
+        model = ReIDModel(
+            backbone_model=DummyBackbone(output_dim=512),
+            device="cpu",
+            transforms=None,
+            model_metadata={}
+        )
+        dummy_input = torch.randn(4, 3, 224, 224)
+        with torch.inference_mode():
+            output = model.backbone_model(dummy_input)
+            output = torch.nn.functional.normalize(output, p=2, dim=1)
+        norms = torch.norm(output, p=2, dim=1)
+        assert torch.allclose(norms, torch.ones_like(norms), atol=1e-5), "L2归一化失败"
+        logger.info("  ✓ CPU批处理前向通过，L2范数≈1")
+    except Exception as e:
+        logger.error(f"  ✗ CPU批处理前向失败: {e}")
+        all_passed = False
+    
+    logger.info("\n[测试2] MPS批处理前向 + L2归一化（如可用）...")
+    if torch.backends.mps.is_available():
+        try:
+            model = ReIDModel(
+                backbone_model=DummyBackbone(output_dim=512).to("mps"),
+                device="mps",
+                transforms=None,
+                model_metadata={}
+            )
+            dummy_input = torch.randn(4, 3, 224, 224).to("mps")
+            with torch.inference_mode():
+                with torch.autocast(device_type="mps", dtype=torch.float16):
+                    output = model.backbone_model(dummy_input)
+                    output = torch.nn.functional.normalize(output, p=2, dim=1)
+            norms = torch.norm(output.float(), p=2, dim=1)
+            assert torch.allclose(norms, torch.ones_like(norms), atol=1e-3), f"MPS L2归一化失败: norms={norms[:2]}"
+            logger.info("  ✓ MPS批处理前向通过，L2范数≈1")
+        except Exception as e:
+            logger.error(f"  ✗ MPS批处理前向失败: {e}")
+            all_passed = False
+    else:
+        logger.info("  - MPS不可用，跳过测试")
+    
+    logger.info("\n[测试3] 投影层输出维度...")
+    try:
+        model = ReIDModel(
+            backbone_model=DummyBackbone(output_dim=512),
+            device="cpu",
+            transforms=None,
+            model_metadata={},
+            projection_dimension=128
+        )
+        dummy_input = torch.randn(2, 3, 224, 224)
+        with torch.inference_mode():
+            output = model.backbone_model(dummy_input)
+        assert output.shape[1] == 128, f"投影层输出维度错误: {output.shape[1]} != 128"
+        logger.info(f"  ✓ 投影层输出维度正确: {output.shape}")
+    except Exception as e:
+        logger.error(f"  ✗ 投影层测试失败: {e}")
+        all_passed = False
+    
+    logger.info("\n[测试4] 空检测处理 - 形状 (0, D) 和 dtype float32...")
+    try:
+        model = ReIDModel(
+            backbone_model=DummyBackbone(output_dim=512),
+            device="cpu",
+            transforms=None,
+            model_metadata={}
+        )
+        empty_detections = sv.Detections(xyxy=np.array([]).reshape(0, 4))
+        dummy_frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        features = model.extract_features(empty_detections, dummy_frame)
+        
+        assert features.ndim == 2, f"空检测返回应为2维数组，实际为{features.ndim}维"
+        assert features.shape[0] == 0, f"空检测应返回0行，实际返回{features.shape[0]}行"
+        assert features.shape[1] == 512, f"空检测返回维度应为512，实际为{features.shape[1]}"
+        assert features.dtype == np.float32, f"返回dtype应为float32，实际为{features.dtype}"
+        logger.info(f"  ✓ 空检测处理正确，形状: {features.shape}, dtype: {features.dtype}")
+    except Exception as e:
+        logger.error(f"  ✗ 空检测处理失败: {e}")
+        all_passed = False
+    
+    logger.info("\n[测试5] 空检测 + 投影层 - 形状 (0, projection_dimension)...")
+    try:
+        model = ReIDModel(
+            backbone_model=DummyBackbone(output_dim=512),
+            device="cpu",
+            transforms=None,
+            model_metadata={},
+            projection_dimension=256
+        )
+        empty_detections = sv.Detections(xyxy=np.array([]).reshape(0, 4))
+        dummy_frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        features = model.extract_features(empty_detections, dummy_frame)
+        
+        assert features.ndim == 2, f"空检测返回应为2维数组，实际为{features.ndim}维"
+        assert features.shape == (0, 256), f"空检测+投影层应返回(0, 256)，实际为{features.shape}"
+        assert features.dtype == np.float32, f"返回dtype应为float32，实际为{features.dtype}"
+        logger.info(f"  ✓ 空检测+投影层处理正确，形状: {features.shape}, dtype: {features.dtype}")
+    except Exception as e:
+        logger.error(f"  ✗ 空检测+投影层测试失败: {e}")
+        all_passed = False
+    
+    logger.info("\n[测试6] 正常特征提取返回 dtype float32...")
+    try:
+        from torchvision.transforms import ToTensor
+        
+        model = ReIDModel(
+            backbone_model=DummyBackbone(output_dim=512),
+            device="cpu",
+            transforms=ToTensor(),
+            model_metadata={}
+        )
+        dummy_detections = sv.Detections(xyxy=np.array([[10, 10, 100, 100]]))
+        dummy_frame = np.random.randint(0, 255, (480, 640, 3), dtype=np.uint8)
+        features = model.extract_features(dummy_detections, dummy_frame)
+        
+        assert features.dtype == np.float32, f"返回dtype应为float32，实际为{features.dtype}"
+        norms = np.linalg.norm(features, axis=1)
+        assert np.allclose(norms, 1.0, atol=1e-5), f"L2归一化失败，范数: {norms}"
+        logger.info(f"  ✓ 正常特征提取 dtype正确: {features.dtype}, L2范数≈1")
+    except Exception as e:
+        logger.error(f"  ✗ 正常特征提取测试失败: {e}")
+        all_passed = False
+    
+    logger.info("\n[测试7] MPS autocast 返回 dtype float32...")
+    if torch.backends.mps.is_available():
+        try:
+            from torchvision.transforms import ToTensor
+            
+            model = ReIDModel(
+                backbone_model=DummyBackbone(output_dim=512).to("mps"),
+                device="mps",
+                transforms=ToTensor(),
+                model_metadata={}
+            )
+            dummy_detections = sv.Detections(xyxy=np.array([[10, 10, 100, 100]]))
+            dummy_frame = np.random.randint(0, 255, (480, 640, 3), dtype=np.uint8)
+            features = model.extract_features(dummy_detections, dummy_frame)
+            
+            assert features.dtype == np.float32, f"MPS返回dtype应为float32，实际为{features.dtype}"
+            norms = np.linalg.norm(features, axis=1)
+            assert np.allclose(norms, 1.0, atol=1e-3), f"MPS L2归一化失败，范数: {norms}"
+            logger.info(f"  ✓ MPS autocast 返回 dtype正确: {features.dtype}, L2范数≈1")
+        except Exception as e:
+            logger.error(f"  ✗ MPS autocast 测试失败: {e}")
+            all_passed = False
+    else:
+        logger.info("  - MPS不可用，跳过测试")
+    
+    logger.info("\n" + "=" * 50)
+    if all_passed:
+        logger.info("自检完成: 所有测试通过 ✓")
+    else:
+        logger.warning("自检完成: 部分测试失败 ✗")
+    logger.info("=" * 50)
+    
+    return all_passed
+
+
+if __name__ == "__main__":
+    _run_self_test()
 
 
