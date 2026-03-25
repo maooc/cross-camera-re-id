@@ -122,6 +122,173 @@ python test_reid_tracking.py --video_path your_video.mp4 --max-frames 200
 
 ---
 
+## 🧪 单元测试与集成测试
+
+本项目包含完整的测试套件，覆盖数据预处理、模型推理、核心计算逻辑和端到端流程。
+
+### 安装测试依赖
+
+```bash
+pip install -r requirements-test.txt
+```
+
+测试依赖包括：
+- `pytest>=7.0.0` - 测试框架
+- `pytest-cov>=4.0.0` - 代码覆盖率
+- `pytest-mock>=3.10.0` - Mock工具
+- `pytest-xdist>=3.0.0` - 并行测试
+
+### 运行测试
+
+#### 运行所有测试
+```bash
+pytest
+```
+
+#### 运行特定类型的测试
+```bash
+# 只运行单元测试（快速）
+pytest -m unit
+
+# 只运行集成测试
+pytest -m integration
+
+# 跳过慢速测试
+pytest -m "not slow"
+
+# 只运行GPU测试（需要GPU）
+pytest -m gpu
+```
+
+#### 运行特定测试文件
+```bash
+# 测试数据预处理
+pytest tests/test_preprocessing.py
+
+# 测试模型推理
+pytest tests/test_model.py
+
+# 测试核心计算逻辑
+pytest tests/test_core_logic.py
+
+# 测试集成流程
+pytest tests/test_integration.py
+```
+
+#### 带覆盖率报告
+```bash
+# 生成覆盖率报告
+pytest --cov=. --cov-report=html
+
+# 查看覆盖率报告
+open htmlcov/index.html
+```
+
+#### 并行测试
+```bash
+# 使用多个CPU核心加速测试
+pytest -n auto
+```
+
+### 测试结构
+
+```
+tests/
+├── conftest.py              # 测试配置和fixtures
+├── test_preprocessing.py    # 数据预处理单元测试
+├── test_model.py            # 模型推理单元测试
+├── test_core_logic.py       # 核心计算逻辑单元测试
+├── test_integration.py      # 集成/端到端测试
+└── fixtures/                # 测试数据和辅助模块
+    ├── __init__.py
+    ├── dummy_models.py      # 模拟模型和数据生成器
+    └── dummy_dataset/       # 小型测试数据集
+```
+
+### 测试覆盖范围
+
+#### 1. 单元测试 (`@pytest.mark.unit`)
+
+**数据预处理测试** (`test_preprocessing.py`)
+- ✅ 图像resize和归一化
+- ✅ 图像转Tensor
+- ✅ 批量预处理
+- ✅ 数据增强（翻转、裁剪、颜色抖动）
+- ✅ 异常输入处理
+
+**模型推理测试** (`test_model.py`)
+- ✅ 设备解析（CPU/CUDA/MPS）
+- ✅ 模型初始化
+- ✅ 单张图像前向推理
+- ✅ 批量推理
+- ✅ 特征维度一致性
+- ✅ 空输入处理
+- ✅ 模型保存/加载
+
+**核心计算逻辑测试** (`test_core_logic.py`)
+- ✅ 距离矩阵计算（余弦、欧氏等）
+- ✅ 特征相似度计算
+- ✅ 外观距离矩阵
+- ✅ 组合距离矩阵
+- ✅ 损失函数计算
+- ✅ 边界情况处理
+
+#### 2. 集成测试 (`@pytest.mark.integration`)
+
+**端到端流程测试** (`test_integration.py`)
+- ✅ 完整pipeline：数据读取 → 特征提取 → 相似度计算
+- ✅ 模型保存/加载循环
+- ✅ 批量推理一致性
+- ✅ 小规模训练模拟
+- ✅ 人员跟踪场景模拟
+- ✅ 跨摄像头重识别场景
+- ✅ 检查点管理
+
+### 测试标记说明
+
+| 标记 | 说明 | 示例 |
+|------|------|------|
+| `@pytest.mark.unit` | 单元测试，快速执行 | `pytest -m unit` |
+| `@pytest.mark.integration` | 集成测试，可能需要外部资源 | `pytest -m integration` |
+| `@pytest.mark.slow` | 慢速测试 | `pytest -m "not slow"` |
+| `@pytest.mark.gpu` | 需要GPU的测试 | `pytest -m gpu` |
+
+### 测试数据
+
+测试使用自动生成的合成数据，无需下载大型数据集：
+
+```python
+# 生成合成人员图像
+images, labels = generate_synthetic_person_images(
+    num_persons=5,        # 人员数量
+    images_per_person=3,  # 每人图像数
+    image_size=(256, 128, 3),
+    seed=42
+)
+```
+
+### 持续集成
+
+建议在CI/CD流程中添加测试步骤：
+
+```yaml
+# .github/workflows/test.yml
+- name: Run tests
+  run: |
+    pip install -r requirements.txt
+    pip install -r requirements-test.txt
+    pytest -m "not gpu" --cov=. --cov-report=xml
+```
+
+### 测试最佳实践
+
+1. **运行快速测试**：开发时频繁运行 `pytest -m "unit and not slow"`
+2. **检查覆盖率**：定期运行 `pytest --cov` 确保覆盖率
+3. **并行测试**：使用 `pytest -n auto` 加速测试
+4. **详细输出**：使用 `pytest -v` 或 `pytest -vv` 查看详细信息
+
+---
+
 ## 📁 项目结构
 
 ```
@@ -131,10 +298,20 @@ cross-camera-re-id/
 ├── simple_reid_test.py        # 简化版测试脚本
 ├── listmodel.py              # 查看可用模型列表
 ├── requirements.txt          # 项目依赖
-├── README.md                # 项目文档
-├── models/                  # 模型文件目录
-│   └── yolo11m.pt          # YOLO11模型文件
-└── examples/               # 示例视频和输出
+├── requirements-test.txt     # 测试依赖
+├── pytest.ini                # pytest配置
+├── .coveragerc               # 覆盖率配置
+├── README.md                 # 项目文档
+├── models/                   # 模型文件目录
+│   └── yolo11m.pt           # YOLO11模型文件
+├── tests/                    # 测试目录
+│   ├── conftest.py          # 测试配置
+│   ├── test_preprocessing.py
+│   ├── test_model.py
+│   ├── test_core_logic.py
+│   ├── test_integration.py
+│   └── fixtures/            # 测试数据
+└── examples/                # 示例视频和输出
 ```
 
 ---

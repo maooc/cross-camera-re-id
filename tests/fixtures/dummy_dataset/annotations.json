@@ -1,0 +1,151 @@
+{
+  "dataset_name": "dummy_reid_dataset",
+  "num_persons": 5,
+  "images_per_person": 4,
+  "image_size": [
+    256,
+    128
+  ],
+  "samples": [
+    {
+      "image_id": 0,
+      "image_path": "images/person_0001/person_0001_img0000.jpg",
+      "person_id": 1,
+      "camera_id": 1,
+      "frame_id": 0
+    },
+    {
+      "image_id": 1,
+      "image_path": "images/person_0001/person_0001_img0001.jpg",
+      "person_id": 1,
+      "camera_id": 2,
+      "frame_id": 1
+    },
+    {
+      "image_id": 2,
+      "image_path": "images/person_0001/person_0001_img0002.jpg",
+      "person_id": 1,
+      "camera_id": 1,
+      "frame_id": 2
+    },
+    {
+      "image_id": 3,
+      "image_path": "images/person_0001/person_0001_img0003.jpg",
+      "person_id": 1,
+      "camera_id": 2,
+      "frame_id": 3
+    },
+    {
+      "image_id": 4,
+      "image_path": "images/person_0002/person_0002_img0000.jpg",
+      "person_id": 2,
+      "camera_id": 1,
+      "frame_id": 0
+    },
+    {
+      "image_id": 5,
+      "image_path": "images/person_0002/person_0002_img0001.jpg",
+      "person_id": 2,
+      "camera_id": 2,
+      "frame_id": 1
+    },
+    {
+      "image_id": 6,
+      "image_path": "images/person_0002/person_0002_img0002.jpg",
+      "person_id": 2,
+      "camera_id": 1,
+      "frame_id": 2
+    },
+    {
+      "image_id": 7,
+      "image_path": "images/person_0002/person_0002_img0003.jpg",
+      "person_id": 2,
+      "camera_id": 2,
+      "frame_id": 3
+    },
+    {
+      "image_id": 8,
+      "image_path": "images/person_0003/person_0003_img0000.jpg",
+      "person_id": 3,
+      "camera_id": 1,
+      "frame_id": 0
+    },
+    {
+      "image_id": 9,
+      "image_path": "images/person_0003/person_0003_img0001.jpg",
+      "person_id": 3,
+      "camera_id": 2,
+      "frame_id": 1
+    },
+    {
+      "image_id": 10,
+      "image_path": "images/person_0003/person_0003_img0002.jpg",
+      "person_id": 3,
+      "camera_id": 1,
+      "frame_id": 2
+    },
+    {
+      "image_id": 11,
+      "image_path": "images/person_0003/person_0003_img0003.jpg",
+      "person_id": 3,
+      "camera_id": 2,
+      "frame_id": 3
+    },
+    {
+      "image_id": 12,
+      "image_path": "images/person_0004/person_0004_img0000.jpg",
+      "person_id": 4,
+      "camera_id": 1,
+      "frame_id": 0
+    },
+    {
+      "image_id": 13,
+      "image_path": "images/person_0004/person_0004_img0001.jpg",
+      "person_id": 4,
+      "camera_id": 2,
+      "frame_id": 1
+    },
+    {
+      "image_id": 14,
+      "image_path": "images/person_0004/person_0004_img0002.jpg",
+      "person_id": 4,
+      "camera_id": 1,
+      "frame_id": 2
+    },
+    {
+      "image_id": 15,
+      "image_path": "images/person_0004/person_0004_img0003.jpg",
+      "person_id": 4,
+      "camera_id": 2,
+      "frame_id": 3
+    },
+    {
+      "image_id": 16,
+      "image_path": "images/person_0005/person_0005_img0000.jpg",
+      "person_id": 5,
+      "camera_id": 1,
+      "frame_id": 0
+    },
+    {
+      "image_id": 17,
+      "image_path": "images/person_0005/person_0005_img0001.jpg",
+      "person_id": 5,
+      "camera_id": 2,
+      "frame_id": 1
+    },
+    {
+      "image_id": 18,
+      "image_path": "images/person_0005/person_0005_img0002.jpg",
+      "person_id": 5,
+      "camera_id": 1,
+      "frame_id": 2
+    },
+    {
+      "image_id": 19,
+      "image_path": "images/person_0005/person_0005_img0003.jpg",
+      "person_id": 5,
+      "camera_id": 2,
+      "frame_id": 3
+    }
+  ]
+}
