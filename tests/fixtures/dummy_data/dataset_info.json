@@ -1,0 +1,112 @@
+{
+  "num_persons": 5,
+  "images_per_person": 4,
+  "total_images": 20,
+  "persons": [
+    {
+      "id": 0,
+      "images": [
+        {
+          "filename": "person_000_img_00.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_000_img_00.jpg"
+        },
+        {
+          "filename": "person_000_img_01.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_000_img_01.jpg"
+        },
+        {
+          "filename": "person_000_img_02.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_000_img_02.jpg"
+        },
+        {
+          "filename": "person_000_img_03.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_000_img_03.jpg"
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "images": [
+        {
+          "filename": "person_001_img_00.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_001_img_00.jpg"
+        },
+        {
+          "filename": "person_001_img_01.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_001_img_01.jpg"
+        },
+        {
+          "filename": "person_001_img_02.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_001_img_02.jpg"
+        },
+        {
+          "filename": "person_001_img_03.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_001_img_03.jpg"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "images": [
+        {
+          "filename": "person_002_img_00.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_002_img_00.jpg"
+        },
+        {
+          "filename": "person_002_img_01.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_002_img_01.jpg"
+        },
+        {
+          "filename": "person_002_img_02.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_002_img_02.jpg"
+        },
+        {
+          "filename": "person_002_img_03.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_002_img_03.jpg"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "images": [
+        {
+          "filename": "person_003_img_00.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_003_img_00.jpg"
+        },
+        {
+          "filename": "person_003_img_01.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_003_img_01.jpg"
+        },
+        {
+          "filename": "person_003_img_02.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_003_img_02.jpg"
+        },
+        {
+          "filename": "person_003_img_03.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_003_img_03.jpg"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "images": [
+        {
+          "filename": "person_004_img_00.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_004_img_00.jpg"
+        },
+        {
+          "filename": "person_004_img_01.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_004_img_01.jpg"
+        },
+        {
+          "filename": "person_004_img_02.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_004_img_02.jpg"
+        },
+        {
+          "filename": "person_004_img_03.jpg",
+          "path": "/Users/wen/workspace/字节项目/dogfood/dogfood-2-717-cross-camera-re-id/03-kimi/cross-camera-re-id/tests/fixtures/dummy_data/person_004_img_03.jpg"
+        }
+      ]
+    }
+  ]
+}

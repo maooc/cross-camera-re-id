@@ -102,7 +102,7 @@ class PersonTracker:
             
         if len(person_detections) == 0:
             # 更新消失计数
-            self._update_disappeared_counts([])
+            self._update_disappeared_counts(set())
             return detections
             
         # 提取当前检测的特征

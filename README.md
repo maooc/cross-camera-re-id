@@ -360,6 +360,99 @@ MIT License - 详见项目根目录LICENSE文件
 
 ---
 
+## 🧪 测试指南
+
+本项目包含完整的单元测试和集成测试，使用 pytest 框架。
+
+### 安装测试依赖
+
+```bash
+# 安装 pytest 和覆盖率工具
+pip install pytest pytest-cov
+
+# 或使用国内源加速
+pip install pytest pytest-cov -i https://pypi.tuna.tsinghua.edu.cn/simple/
+```
+
+### 运行测试
+
+#### 运行所有测试
+```bash
+pytest
+```
+
+#### 运行特定类型的测试
+```bash
+# 只运行单元测试
+pytest -m unit
+
+# 只运行集成测试
+pytest -m integration
+
+# 跳过慢速测试
+pytest -m "not slow"
+
+# 运行需要 GPU 的测试
+pytest -m requires_gpu
+```
+
+#### 查看测试覆盖率
+```bash
+# 生成覆盖率报告
+pytest --cov=. --cov-report=term-missing
+
+# 生成 HTML 覆盖率报告
+pytest --cov=. --cov-report=html
+
+# 查看特定模块的覆盖率
+pytest --cov=reid_model --cov-report=term-missing
+```
+
+### 测试结构
+
+```
+tests/
+├── conftest.py                    # pytest 配置和 fixtures
+├── test_data_preprocessing.py     # 数据预处理测试
+├── test_model_inference.py        # 模型推理测试
+├── test_core_computation.py       # 核心计算逻辑测试
+├── test_integration.py            # 集成/端到端测试
+└── fixtures/
+    ├── create_dummy_data.py       # dummy 数据生成脚本
+    └── dummy_data/                # 测试数据集
+        ├── person_000_img_00.jpg
+        ├── ...
+        └── labels.csv
+```
+
+### 测试标记说明
+
+- `unit`: 单元测试，测试独立的功能模块
+- `integration`: 集成测试，测试模块间的协作
+- `slow`: 运行较慢的测试（如完整训练循环）
+- `model`: 需要加载模型的测试
+- `requires_gpu`: 需要 GPU 的测试
+
+### 生成测试数据
+
+```bash
+# 生成 dummy 测试数据集
+python tests/fixtures/create_dummy_data.py
+```
+
+### 常见问题
+
+**Q: 测试运行时提示模块未找到？**  
+A: 确保在项目根目录运行测试，并安装了所有依赖。
+
+**Q: 模型加载测试失败？**  
+A: 某些测试使用 mock 对象，不需要实际下载模型。真实模型测试需要网络连接。
+
+**Q: 如何添加新测试？**  
+A: 在 `tests/` 目录下创建 `test_*.py` 文件，pytest 会自动发现并运行。
+
+---
+
 ## 🎉 致谢
 
 感谢以下开源项目：
