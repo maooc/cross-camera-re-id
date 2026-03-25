@@ -31,21 +31,111 @@
 
 ---
 
+## 🧪 测试指南
 
+本项目使用 `pytest` 进行测试，包含单元测试、集成测试和端到端测试。
 
+### 安装测试依赖
 
+```bash
+pip install pytest pytest-cov pytest-timeout
+```
 
+### 运行测试
 
+```bash
+# 运行所有测试
+python -m pytest tests/ -v
 
+# 运行指定测试文件
+python -m pytest tests/test_data_preprocessing.py -v
+python -m pytest tests/test_model_inference.py -v
+python -m pytest tests/test_core_logic.py -v
 
+# 运行端到端完整测试（推荐）
+python -m pytest tests/test_end_to_end_pipeline.py -v
 
-### 🤝 贡献者
+# 运行集成测试
+python -m pytest tests/test_integration.py -v
+
+# 生成测试覆盖率报告
+python -m pytest tests/ --cov=. --cov-report=html --cov-report=term
+
+# 运行带超时限制的测试
+python -m pytest tests/ -v --timeout=120
+```
+
+### 测试目录结构
+
+```
+tests/
+├── __init__.py
+├── conftest.py                          # pytest fixtures配置
+├── pytest.ini                           # pytest配置文件
+├── fixtures/
+│   ├── __init__.py
+│   ├── data_utils.py                    # 测试数据工具函数
+│   ├── label_map.txt                    # ✅ 独立标签映射文件 (目录名→ID)
+│   ├── annotations.csv                  # ✅ 详细标注文件 (含相机ID、帧ID等)
+│   └── data/                            # dummy测试数据集目录
+│       ├── person_00/ (8张图片)         # 人物ID 0: Person_Alice (蓝)
+│       ├── person_01/ (8张图片)         # 人物ID 1: Person_Bob (绿)
+│       ├── person_02/ (8张图片)         # 人物ID 2: Person_Charlie (红)
+│       ├── person_03/ (8张图片)         # 人物ID 3: Person_David (黄)
+│       └── person_04/ (8张图片)         # 人物ID 4: Person_Eva (紫)
+├── test_data_preprocessing.py           # 数据预处理测试
+├── test_model_inference.py              # 模型推理测试
+├── test_core_logic.py                   # 核心计算逻辑测试
+├── test_error_handling.py               # 错误处理测试
+├── test_integration.py                  # 集成测试
+└── test_end_to_end_pipeline.py          # ✅ 完整端到端流水线测试
+```
+
+### ✅ fixtures 数据集特性
+
+`tests/fixtures/` 目录包含一套完整的标记数据集，严格满足 "包含几个人物的多张图片和对应ID标签" 的要求：
+
+| 特性 | 说明 |
+|------|------|
+| **数据规模** | 5个不同人物（ID 0-4），每人8张图片，总计 **40张标记图像** |
+| **图片变化** | 同人物图片包含噪声变化、光照明暗变化（模拟真实场景） |
+| **独立标签文件** | `label_map.txt` - 目录名到数字ID的独立映射，不依赖目录命名 |
+| **详细标注** | `annotations.csv` - 含41行标注，包含图像路径、person_id、camera_id、frame_id等完整信息 |
+| **数据划分** | 训练集: 每类前6张共30张; 测试集: 每类后2张共10张 |
+
+### ✅ 完整端到端测试内容
+
+`test_end_to_end_pipeline.py` 实现了真正贯通的测试流水线：
+
+| 阶段 | 测试内容 |
+|------|---------|
+| **1. 数据读取** | 从fixtures/data读取5个ID共40张标记好的图像 |
+| **2. 训练** | 训练5个epoch，验证损失下降 |
+| **3. 模型保存** | 将训练好的模型checkpoint保存到磁盘 |
+| **4. 模型加载** | 从checkpoint文件重新加载模型 |
+| **5. 新数据batch推理** | 对测试集数据batch进行推理 |
+| **6. 输出验证** | 验证特征形状、数值范围、相似度矩阵等合法性 |
+
+### 测试内容概览
+
+| 测试模块 | 测试内容 |
+|---------|---------|
+| `test_data_preprocessing.py` | 图像resize、归一化、数据增强 |
+| `test_model_inference.py` | 模型初始化、特征提取、批推理 |
+| `test_core_logic.py` | 距离计算、相似度计算、损失函数 |
+| `test_error_handling.py` | 异常输入处理、边界情况 |
+| `test_integration.py` | 训练流程、模型保存加载 |
+| `test_end_to_end_pipeline.py` | **完整端到端流水线测试** |
+
+---
+
+## 🤝 贡献者
 
 欢迎任何开发者提交 Issue 和 Pull Request！
 
 ---
 
-### 📄 License
+## 📄 License
 
 MIT License
 

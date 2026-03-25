@@ -1,0 +1,9 @@
+# Dummy ReID 数据集标签映射文件
+# 格式: 目录名,人物ID,人物名称(可选)
+# 本文件提供独立于目录命名的标签映射机制
+
+person_00,0,Person_Alice
+person_01,1,Person_Bob
+person_02,2,Person_Charlie
+person_03,3,Person_David
+person_04,4,Person_Eva
